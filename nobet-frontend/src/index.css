@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+@theme {
+  --color-nobet-dark: #0B0E14;
+  --color-nobet-card: #151A22;
+  --color-nobet-green: #10B981;
+}
+
+@layer base {
+  body {
+    @apply bg-nobet-dark text-gray-200 font-sans;
+    margin: 0;
+  }
+}
