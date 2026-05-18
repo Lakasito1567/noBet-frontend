@@ -2,38 +2,42 @@ import { useState, useEffect } from 'react';
 import api from './api/axios';
 import Roulette from './components/Roulette';
 import Blackjack from './components/Blackjack';
-import Dice from './components/Dice'; // <-- IMPORTAMOS EL NUEVO COMPONENTE
+import Dice from './components/Dice'; 
 
 function App() {
   // --- ESTADOS DE USUARIO ---
   const [user, setUser] = useState<{ id: number, username: string, balance: number } | null>(null);
   const [token, setToken] = useState(localStorage.getItem('token'));
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
+  const [leaderboardType, setLeaderboardType] = useState<'global' | 'friends'>('global');
   
   // --- ESTADOS DE INTERFAZ ---
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isRegistering, setIsRegistering] = useState(false);
   const [loginData, setLoginData] = useState({ username: '', password: '' });
   const [email, setEmail] = useState('');
+  const [friendUsername, setFriendUsername] = useState('');
+  const [friendRequests, setFriendRequests] = useState<any[]>([]);
 
-  // Detectamos en qué pestaña dedicada estamos
   const currentView = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('view') : null;
   const isBlackjackTab = currentView === 'blackjack';
-  const isDiceTab = currentView === 'dice'; // <-- DETECTAMOS LA PESTAÑA DEL DADO
+  const isDiceTab = currentView === 'dice'; 
 
   // --- EFECTOS ---
   useEffect(() => {
     if (token) {
       fetchProfile();
-      fetchLeaderboard();
+      fetchLeaderboard(leaderboardType);
     }
-  }, [token]);
+  }, [token, leaderboardType]);
 
   useEffect(() => {
-    const syncBalance = () => { if (token) fetchProfile(); };
-    window.addEventListener('focus', syncBalance);
-    return () => window.removeEventListener('focus', syncBalance);
-  }, [token]);
+    if (token) {
+      fetchProfile();
+      fetchLeaderboard(leaderboardType);
+      fetchFriendRequests();
+    }
+  }, [token, leaderboardType]);
 
   const fetchProfile = async () => {
     try {
@@ -42,19 +46,95 @@ function App() {
     } catch (err) { logout(); }
   };
 
-  const fetchLeaderboard = async () => {
+  const fetchLeaderboard = async (type: 'global' | 'friends') => {
     try {
-      const { data } = await api.get('/users/leaderboard');
+      const endpoint = type === 'global' ? '/users/leaderboard' : '/users/leaderboard/friends';
+      const { data } = await api.get(endpoint);
       setLeaderboard(data);
     } catch (err) { console.error("Error loading ranking"); }
+  };
+
+  const fetchFriendRequests = async () => {
+    try {
+      const { data } = await api.get('/users/friend-requests');
+      setFriendRequests(data);
+    } catch (err) {
+      console.error('Error loading friend requests');
+    }
   };
 
   const handleImPoor = async () => {
     try {
       const { data } = await api.post('/users/claim-charity');
       setUser({ ...data, balance: Number(data.balance) });
-      fetchLeaderboard();
+      fetchLeaderboard(leaderboardType);
     } catch (err) { alert("Acceso denegado."); }
+  };
+
+  const handleAddFriend = async () => {
+    if (!friendUsername.trim()) return;
+
+    try {
+      await api.post('/users/friend-request', {
+        username: friendUsername.trim(),
+      });
+
+      alert('Solicitud enviada');
+      setFriendUsername('');
+
+      if (leaderboardType === 'friends') {
+        fetchLeaderboard('friends');
+      }
+    } catch (err: any) {
+      alert(
+        err?.response?.data?.message ||
+        'No se pudo agregar al amigo'
+      );
+    }
+  };
+
+  const handleAcceptRequest = async (requestId: number) => {
+    try {
+      await api.post('/users/friend-request/accept', {
+        requestId,
+      });
+
+      alert('Solicitud aceptada');
+      fetchFriendRequests();
+      fetchLeaderboard('friends');
+    } catch (err: any) {
+      alert(err?.response?.data?.message || 'Error aceptando solicitud');
+    }
+  };
+
+  const handleRejectRequest = async (requestId: number) => {
+    try {
+      await api.post('/users/friend-request/reject', {
+        requestId,
+      });
+
+      alert('Solicitud rechazada');
+      fetchFriendRequests();
+    } catch (err: any) {
+      alert(err?.response?.data?.message || 'Error rechazando solicitud');
+    }
+  };
+
+  const handleRemoveFriend = async (friendId: number) => {
+    try {
+      await api.post('/users/remove-friend', {
+        friendId,
+      });
+
+      alert('Amigo eliminado');
+
+      fetchLeaderboard('friends');
+    } catch (err: any) {
+      alert(
+        err?.response?.data?.message ||
+        'No se pudo eliminar amigo'
+      );
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -85,6 +165,8 @@ function App() {
     setUser(null);
     setIsMenuOpen(false);
   };
+
+
 
   // --- RENDERIZADO DE ACCESO ---
   if (!token) {
@@ -130,10 +212,69 @@ function App() {
                <div className="w-4 h-4 border-2 border-gray-400 rounded-full border-t-transparent"></div>
             </button>
             {isMenuOpen && (
-              <div className="absolute right-0 mt-4 w-56 bg-nobet-card border border-gray-800 rounded-2xl shadow-2xl py-3 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-4 w-72 bg-nobet-card border border-gray-800 rounded-2xl shadow-2xl py-3 animate-in fade-in zoom-in-95 duration-150">
                 <div className="px-5 py-3 border-b border-gray-800/50 mb-2">
                   <p className="text-[9px] text-gray-500 font-black uppercase tracking-widest">Active Operator</p>
                   <p className="text-sm font-bold text-white truncate">{user?.username}</p>
+                </div>
+                <div className="px-5 py-3 border-t border-gray-800/50 mt-2">
+                  <p className="text-[9px] text-gray-500 font-black uppercase tracking-widest mb-3">
+                    Añadir amigo
+                  </p>
+
+                  <input
+                    type="text"
+                    placeholder="Username"
+                    value={friendUsername}
+                    onChange={(e) => setFriendUsername(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleAddFriend()}
+                    className="w-full bg-gray-900 border border-gray-800 p-3 rounded-xl text-white text-xs outline-none focus:border-nobet-green transition-all"
+                  />
+
+                  <button
+                    onClick={handleAddFriend}
+                    className="w-full mt-3 bg-nobet-green py-3 rounded-xl text-nobet-dark font-black text-[10px] uppercase tracking-widest hover:bg-emerald-400 transition-all"
+                  >
+                    Agregar amigo
+                  </button>
+                </div>
+                <div className="px-5 py-3 border-t border-gray-800/50 mt-2">
+                  <p className="text-[9px] text-gray-500 font-black uppercase tracking-widest mb-3">
+                    Solicitudes
+                  </p>
+
+                  {friendRequests.length === 0 ? (
+                    <p className="text-xs text-gray-600">No tienes solicitudes</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {friendRequests.map((request) => (
+                        <div
+                          key={request.id}
+                          className="bg-gray-900 border border-gray-800 rounded-xl p-3"
+                        >
+                          <p className="text-xs text-white mb-3">
+                            {request.sender.username}
+                          </p>
+
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => handleAcceptRequest(request.id)}
+                              className="flex-1 bg-nobet-green py-2 rounded-lg text-nobet-dark text-[9px] font-black uppercase"
+                            >
+                              Aceptar
+                            </button>
+
+                            <button
+                              onClick={() => handleRejectRequest(request.id)}
+                              className="flex-1 bg-red-500/20 text-red-400 py-2 rounded-lg text-[9px] font-black uppercase"
+                            >
+                              Rechazar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <button onClick={logout} className="w-full text-left px-5 py-2.5 text-[11px] text-red-500 font-black hover:bg-red-500/10 transition-colors uppercase tracking-widest">Terminate Session</button>
               </div>
@@ -147,27 +288,24 @@ function App() {
           <div className="lg:col-span-3 space-y-20">
             
             {isBlackjackTab ? (
-              /* PESTAÑA BLACKJACK */
               <section className="space-y-6 animate-in fade-in duration-300">
                 <div className="flex justify-between items-center mb-4">
                   <button onClick={() => window.location.href = window.location.origin} className="px-5 py-2.5 bg-gray-900 border border-gray-800 hover:border-nobet-green rounded-xl text-xs font-bold uppercase tracking-widest text-gray-400 hover:text-white transition-all shadow-md">← Volver Atrás</button>
                   <h2 className="text-xl font-black italic tracking-tighter uppercase text-white">Classic <span className="text-nobet-green">21 Terminal</span></h2>
                 </div>
-                <Blackjack balance={user?.balance || 0} onBalanceUpdate={() => { fetchProfile(); fetchLeaderboard(); }} autoOpen={true} />
+                <Blackjack balance={user?.balance || 0} onBalanceUpdate={() => { fetchProfile(); fetchLeaderboard(leaderboardType); }} autoOpen={true} />
               </section>
 
             ) : isDiceTab ? (
-              /* ─── NUEVA PESTAÑA DADOS ─── */
               <section className="space-y-6 animate-in fade-in duration-300">
                 <div className="flex justify-between items-center mb-4">
                   <button onClick={() => window.location.href = window.location.origin} className="px-5 py-2.5 bg-gray-900 border border-gray-800 hover:border-nobet-green rounded-xl text-xs font-bold uppercase tracking-widest text-gray-400 hover:text-white transition-all shadow-md">← Volver Atrás</button>
                   <h2 className="text-xl font-black italic tracking-tighter uppercase text-white">Digital <span className="text-nobet-green">Dice</span></h2>
                 </div>
-                <Dice balance={user?.balance || 0} onBalanceUpdate={() => { fetchProfile(); fetchLeaderboard(); }} />
+                <Dice balance={user?.balance || 0} onBalanceUpdate={() => { fetchProfile(); fetchLeaderboard(leaderboardType); }} />
               </section>
 
             ) : (
-              /* PANEL PRINCIPAL (INICIO) */
               <>
                 {/* RULETA */}
                 <section>
@@ -175,10 +313,19 @@ function App() {
                         <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white">Live <span className="text-nobet-green">Roulette</span></h2>
                         <div className="h-px bg-gray-800 flex-1" />
                     </div>
-                    <Roulette balance={user?.balance || 0} onBalanceUpdate={(newBalance) => setUser(u => u ? {...u, balance: newBalance} : null)} />
+                    <Roulette 
+                      balance={user?.balance || 0} 
+                      onBalanceUpdate={(newBalance) => {
+                        if (typeof newBalance === 'number') {
+                          setUser(u => u ? {...u, balance: newBalance} : null);
+                        } else {
+                          fetchProfile();
+                        }
+                      }} 
+                    />
                 </section>
 
-                {/* TARJETAS DE ACCESOS: BLACKJACK Y DICE */}
+                {/* CASINO LOBBY */}
                 <section>
                     <div className="flex items-center gap-4 mb-8">
                         <h2 className="text-2xl font-black italic tracking-tighter uppercase text-white">Casino <span className="text-nobet-green">Lobby</span></h2>
@@ -186,7 +333,6 @@ function App() {
                     </div>
                     
                     <div className="grid md:grid-cols-2 gap-8">
-                      {/* TARJETA BLACKJACK */}
                       <div className="bg-nobet-card border border-gray-800 p-12 rounded-[3.5rem] shadow-2xl hover:border-nobet-green/40 transition-all group relative overflow-hidden">
                         <div className="relative z-10">
                           <h2 className="text-4xl font-black text-white mb-3 italic tracking-tighter uppercase">Blackjack</h2>
@@ -196,7 +342,6 @@ function App() {
                         <div className="absolute -right-6 -bottom-6 text-[12rem] font-black text-white/[0.02] italic select-none uppercase">21</div>
                       </div>
 
-                      {/* TARJETA DICE */}
                       <div className="bg-nobet-card border border-gray-800 p-12 rounded-[3.5rem] shadow-2xl hover:border-nobet-green/40 transition-all group relative overflow-hidden">
                         <div className="relative z-10">
                           <h2 className="text-4xl font-black text-white mb-3 italic tracking-tighter uppercase">Dice</h2>
@@ -212,20 +357,61 @@ function App() {
 
           </div>
 
-          {/* ASIDE RANKING */}
           <aside className="lg:col-span-1">
             <div className="bg-nobet-card border border-gray-800 rounded-[2.5rem] p-10 shadow-2xl sticky top-32">
-              <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-[0.3em] mb-8 border-b border-gray-800 pb-4">Top Performers</h3>
+              <h3 className="text-[10px] font-black text-gray-500 uppercase tracking-[0.3em] mb-4 border-b border-gray-800 pb-4">Top Performers</h3>
+              
+              {/* SELECTOR ENTRE GLOBAL Y AMIGOS */}
+              <div className="flex gap-2 mb-6 bg-black/30 p-1 rounded-xl border border-gray-800/60">
+                <button 
+                  onClick={() => setLeaderboardType('global')} 
+                  className={`flex-1 py-2 text-[9px] font-black uppercase tracking-wider rounded-lg transition-all ${leaderboardType === 'global' ? 'bg-nobet-green text-nobet-dark shadow' : 'text-gray-500 hover:text-white'}`}
+                >
+                  Global
+                </button>
+                <button 
+                  onClick={() => setLeaderboardType('friends')} 
+                  className={`flex-1 py-2 text-[9px] font-black uppercase tracking-wider rounded-lg transition-all ${leaderboardType === 'friends' ? 'bg-nobet-green text-nobet-dark shadow' : 'text-gray-500 hover:text-white'}`}
+                >
+                  Amigos
+                </button>
+              </div>
+
               <div className="space-y-4">
                 {leaderboard.map((player, index) => (
-                  <div key={index} className="flex items-center justify-between group">
+                  <div
+                    key={player.id || index}
+                    className="flex items-center justify-between group"
+                  >
                     <div className="flex items-center gap-3">
-                        <span className="text-[10px] font-mono text-gray-700">0{index + 1}</span>
-                        <span className="text-sm font-bold text-gray-400 group-hover:text-white transition-colors">{player.username}</span>
+                      <span className="text-[10px] font-mono text-gray-700">
+                        0{index + 1}
+                      </span>
+
+                      <span className="text-sm font-bold text-gray-400 group-hover:text-white transition-colors">
+                        {player.username}
+                      </span>
                     </div>
-                    <span className="text-xs font-mono font-black text-white italic">{Number(player.balance).toLocaleString('es-ES')}</span>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-mono font-black text-white italic">
+                        {Number(player.balance).toLocaleString('es-ES')}
+                      </span>
+
+                      {leaderboardType === 'friends' && (
+                        <button
+                          onClick={() => handleRemoveFriend(player.id)}
+                          className="text-red-500 text-[9px] font-black uppercase hover:text-red-400 transition-all"
+                        >
+                          X
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
+                {leaderboard.length === 0 && (
+                  <p className="text-[10px] text-gray-600 font-bold text-center uppercase tracking-wider py-4">No hay registros</p>
+                )}
               </div>
             </div>
           </aside>
