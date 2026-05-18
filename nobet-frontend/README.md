@@ -1,4 +1,4 @@
-# 🎰 NoBet — Frontend
+# NoBet — Frontend
 
 > Plataforma de casino online con dinero virtual. Sin riesgo real, con toda la emoción.
 
